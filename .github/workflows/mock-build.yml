@@ -1,6 +1,6 @@
-name: Mock Release & Automated Verification Pipeline
+name: Build, Verify and Push to Aliyun ACR (Mock Branch)
 
-# 严格限定：仅在 mock 分支有代码推送或 PR 时触发自动打包，其他分支（如 main/prod）不自动执行此流程
+# 严格限定：仅在 mock 分支有代码推送或 PR 时触发自动打包，其他分支不自动执行此流程
 on:
   push:
     branches:
@@ -10,14 +10,21 @@ on:
       - mock
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+env:
+  ACR_REGISTRY: crpi-vrso5s2zv7dk1hk1.cn-wulanchabu.personal.cr.aliyuncs.com
+  IMAGE_REPOSITORY: crpi-vrso5s2zv7dk1hk1.cn-wulanchabu.personal.cr.aliyuncs.com/pangxiaoyin/idc-console
+
 jobs:
-  build-and-verify-mock:
-    name: Build & Verify Mock Release
+  build-verify-and-push:
+    name: Build, Verify and Push to Aliyun ACR
     runs-on: ubuntu-latest
 
     steps:
       # 1. 检出代码
-      - name: Checkout Codebase
+      - name: Check out repository
         uses: actions/checkout@v4
 
       # 2. 安装 Node.js 环境 (用于编译前端)
@@ -55,37 +62,52 @@ jobs:
         run: |
           node scripts/verify_mock_build.js
 
-      # 7. 编译 Linux x86_64 生产二进制 (带 Mock 模式标记与内嵌静态资源)
-      - name: Compile Linux Binary
+      # 7. 编译跨平台独立可执行二进制文件
+      - name: Compile Cross-Platform Binaries
         working-directory: apps/server
         env:
           CGO_ENABLED: 0
-          GOOS: linux
-          GOARCH: amd64
         run: |
+          mkdir -p ../../bin
           go mod tidy
-          go build -ldflags="-s -w -X 'idc_console/internal/config.DefaultAppMode=mock'" -o ../../bin/idc-console-linux-amd64 ./cmd/server
+          # Linux amd64
+          GOOS=linux GOARCH=amd64 go build -ldflags="-s -w -X 'idc_console/internal/config.DefaultAppMode=mock'" -o ../../bin/idc-console-linux-amd64 ./cmd/server
+          # Windows amd64
+          GOOS=windows GOARCH=amd64 go build -ldflags="-s -w -X 'idc_console/internal/config.DefaultAppMode=mock'" -o ../../bin/idc-console-windows-amd64.exe ./cmd/server
 
-      # 8. 编译 Windows x86_64 生产二进制
-      - name: Compile Windows Binary
-        working-directory: apps/server
-        env:
-          CGO_ENABLED: 0
-          GOOS: windows
-          GOARCH: amd64
-        run: |
-          go build -ldflags="-s -w -X 'idc_console/internal/config.DefaultAppMode=mock'" -o ../../bin/idc-console-windows-amd64.exe ./cmd/server
+      # 8. 设置 Docker Buildx (支持 GHA 高速缓存)
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
 
-      # 9. 构建 Mock Docker 镜像并进行健康检测
-      - name: Build Mock Docker Image
-        run: |
-          docker build -t idc-console:mock -f docker/Dockerfile .
+      # 9. 登录阿里云容器镜像服务 (ACR)
+      - name: Log in to Aliyun ACR
+        if: env.ACR_REGISTRY != ''
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.ACR_REGISTRY }}
+          username: ${{ secrets.ACR_USERNAME }}
+          password: ${{ secrets.ACR_PASSWORD }}
 
-      # 10. 上传经过合规检验的二进制构建产物
+      # 10. 构建并推送 Docker 镜像至阿里云 ACR (带 GHA 缓存极速构建)
+      - name: Build and push Docker image to Aliyun ACR
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./docker/Dockerfile
+          push: true
+          provenance: false
+          tags: |
+            ${{ env.IMAGE_REPOSITORY }}:mock
+            ${{ env.IMAGE_REPOSITORY }}:mock-${{ github.run_number }}
+            ${{ env.IMAGE_REPOSITORY }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # 11. 上传编译通过的二进制 Artifacts
       - name: Upload Mock Release Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: idc-console-mock-release
+          name: idc-console-mock-binaries
           path: |
             bin/idc-console-linux-amd64
             bin/idc-console-windows-amd64.exe
