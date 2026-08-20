@@ -15,6 +15,8 @@
 | **03** | **虚拟化驱动与 Mock/Real 双目录隔离** | `HypervisorDriver` 抽象接口、PVE/ESXi 真实驱动与全真演示仿真器驱动设计规范 | [03_DRIVER_AND_MOCK_DESIGN.md](./03_DRIVER_AND_MOCK_DESIGN.md) |
 | **04** | **第三方生态对接设计** | 飞书（Lark）机器人卡片/告警/SSO、QQ 邮箱 SMTP 发信服务、智简魔方 DCIM API 对接 | [04_INTEGRATIONS.md](./04_INTEGRATIONS.md) |
 | **05** | **Docker 容器化与本地开发编排** | 容器化方案、Docker Compose 多环境编排（Mock 演示容器 / Real 生产容器）、开发热重载 | [05_DOCKER_CONTAINERIZATION.md](./05_DOCKER_CONTAINERIZATION.md) |
+| **06** | **1Panel 现代化运维面板生产部署** | 阿里云私有 ACR 授权、Docker Compose 生产编排、反向代理与 HTTPS 自动续签 | [06_1PANEL_DEPLOYMENT_GUIDE.md](./06_1PANEL_DEPLOYMENT_GUIDE.md) |
+| **07** | **GitHub Actions 与分支自动发布指南** | 分支分流（Mock/Main 隔离）、打包合规校验工具、阿里云 ACR 自动推送 | [GITHUB_WORKFLOW_GUIDE.md](./GITHUB_WORKFLOW_GUIDE.md) |
 
 ---
 
