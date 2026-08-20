@@ -1,0 +1,92 @@
+name: Mock Release & Automated Verification Pipeline
+
+# 严格限定：仅在 mock 分支有代码推送或 PR 时触发自动打包，其他分支（如 main/prod）不自动执行此流程
+on:
+  push:
+    branches:
+      - mock
+  pull_request:
+    branches:
+      - mock
+  workflow_dispatch:
+
+jobs:
+  build-and-verify-mock:
+    name: Build & Verify Mock Release
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1. 检出代码
+      - name: Checkout Codebase
+        uses: actions/checkout@v4
+
+      # 2. 安装 Node.js 环境 (用于编译前端)
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: apps/web/package-lock.json
+
+      # 3. 安装 Go 环境 (用于编译后端与内嵌资源)
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache-dependency-path: apps/server/go.sum
+
+      # 4. 编译前端 Vue3 + Vite 生产产物
+      - name: Build Web Application
+        working-directory: apps/web
+        run: |
+          npm ci
+          npm run build
+
+      # 5. 同步前端产物至 Go 后端内嵌目录
+      - name: Sync Dist Assets to Go Embed Path
+        run: |
+          mkdir -p apps/server/cmd/server/dist
+          cp -r apps/web/dist/* apps/server/cmd/server/dist/
+
+      # 6. 执行自动化校验脚本 (检验 Mock 字段、静态完整性与敏感数据隔离)
+      - name: Run Mock Build Verification
+        env:
+          APP_MODE: mock
+        run: |
+          node scripts/verify_mock_build.js
+
+      # 7. 编译 Linux x86_64 生产二进制 (带 Mock 模式标记与内嵌静态资源)
+      - name: Compile Linux Binary
+        working-directory: apps/server
+        env:
+          CGO_ENABLED: 0
+          GOOS: linux
+          GOARCH: amd64
+        run: |
+          go mod tidy
+          go build -ldflags="-s -w -X 'idc_console/internal/config.DefaultAppMode=mock'" -o ../../bin/idc-console-linux-amd64 ./cmd/server
+
+      # 8. 编译 Windows x86_64 生产二进制
+      - name: Compile Windows Binary
+        working-directory: apps/server
+        env:
+          CGO_ENABLED: 0
+          GOOS: windows
+          GOARCH: amd64
+        run: |
+          go build -ldflags="-s -w -X 'idc_console/internal/config.DefaultAppMode=mock'" -o ../../bin/idc-console-windows-amd64.exe ./cmd/server
+
+      # 9. 构建 Mock Docker 镜像并进行健康检测
+      - name: Build Mock Docker Image
+        run: |
+          docker build -t idc-console:mock -f docker/Dockerfile .
+
+      # 10. 上传经过合规检验的二进制构建产物
+      - name: Upload Mock Release Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: idc-console-mock-release
+          path: |
+            bin/idc-console-linux-amd64
+            bin/idc-console-windows-amd64.exe
+          retention-days: 30

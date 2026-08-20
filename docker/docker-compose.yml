@@ -1,0 +1,89 @@
+networks:
+  idc-network:
+    driver: bridge
+
+volumes:
+  mysql_data:
+  redis_data:
+
+services:
+  # 1. 核心应用服务 (Go 1.23 + Vue 3.5 内嵌一体化)
+  idc-app:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: idc-console-app
+    restart: unless-stopped
+    ports:
+      - "1314:1314"
+    environment:
+      - APP_MODE=mock                 # mock: 演示模式, real: 真实生产模式
+      - PORT=1314
+      - DB_HOST=idc-db
+      - DB_PORT=3306
+      - DB_USER=idc_user
+      - DB_PASSWORD=IdcPassword123!
+      - DB_NAME=idc_console
+      - REDIS_HOST=idc-redis:6379
+      - JWT_SECRET=idc_console_jwt_secure_secret_2026
+    depends_on:
+      idc-db:
+        condition: service_healthy
+      idc-redis:
+        condition: service_started
+    networks:
+      - idc-network
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 256M
+
+  # 2. 规范化 MySQL 8.0 数据库
+  idc-db:
+    image: mysql:8.0.36
+    container_name: idc-console-db
+    restart: unless-stopped
+    command: 
+      - --default-authentication-plugin=mysql_native_password
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --innodb-buffer-pool-size=256M
+    environment:
+      MYSQL_ROOT_PASSWORD: RootPassword123!
+      MYSQL_DATABASE: idc_console
+      MYSQL_USER: idc_user
+      MYSQL_PASSWORD: IdcPassword123!
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "33066:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-pRootPassword123!"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - idc-network
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+
+  # 3. Redis 缓存服务
+  idc-redis:
+    image: redis:7-alpine
+    container_name: idc-console-redis
+    restart: unless-stopped
+    command: redis-server --maxmemory 100mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_data:/data
+    networks:
+      - idc-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 128M
